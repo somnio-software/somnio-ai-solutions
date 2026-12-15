@@ -6,7 +6,6 @@ somnio-ai-solutions/
 ├── Makefile                                  # Thin entry points to the skills' scripts
 ├── README.md                                 # Repository index
 ├── .claude/
-│   ├── agents/skill-importer.md              # Adopts a skill copied from another repo
 │   └── rules/python/                         # Python rules, adapted from somnio-ai-tools
 ├── .claude-plugin/
 │   └── marketplace.json                      # Makes this repo a Claude Code marketplace
@@ -14,6 +13,8 @@ somnio-ai-solutions/
 ├── .github/workflows/skills.yml              # Validate + test on PR · package on main
 ├── docs/                                     # This documentation
 ├── tests/                                    # Suite + the 100% per-file coverage gate
+├── agents/                                   # Source of truth — one file per agent
+│   └── skill-importer.md                     # Adopts a skill copied from another repo
 ├── skills/                                   # Source of truth — one folder per skill
 │   ├── somnio-skill-creator/
 │   │   ├── SKILL.md
@@ -25,24 +26,26 @@ somnio-ai-solutions/
 │       ├── scripts/validate_skills.py        # The mechanical checks CI runs
 │       └── references/review-rubric.md       # What to judge once the script is clean
 └── plugins/
-    └── somnio-ai-solutions/                  # Plugin manifest + symlinks to skills/
+    └── somnio-ai-solutions/                  # Plugin manifest + symlinks to skills/ and agents/
 ```
 
 Skills have **no runtime dependencies** — they are plain folders consumed by
 Claude Code. Their scripts use the system `python3`, stdlib only.
 
-## `skills/` is the only source of truth
+## `skills/` and `agents/` are the only source of truth
 
 ```
 plugins/somnio-ai-solutions/
 ├── .claude-plugin/plugin.json        # Plugin manifest
+├── agents/
+│   └── skill-importer.md             # symlink -> ../../../agents/skill-importer.md
 └── skills/
     ├── somnio-skill-creator          # symlink -> ../../../skills/somnio-skill-creator
     └── somnio-skill-verifier         # symlink -> ../../../skills/somnio-skill-verifier
 ```
 
 Plugin entries are **symlinks, never copies**, so the plugin cannot drift from
-the skill it publishes, and `zip` dereferences them when packaging so the archive
+the skill or agent it publishes, and `zip` dereferences them when packaging so the archive
 stays self-contained. A copy is a validation error, not a style preference.
 
 `validate_skills.py --fix` creates a missing symlink and drops one left behind by
@@ -60,7 +63,7 @@ any Somnio repository through `--repo-root`:
 |:-------|:------------|:----|
 | `scaffold_skill.py` | `somnio-skill-creator` | Create the folder, the plugin symlink and the README row |
 | `sync_readme.py` | `somnio-skill-creator` | Regenerate the README skills table between its markers |
-| `validate_skills.py` | `somnio-skill-verifier` | The mechanical checks, plus `--fix` for symlinks |
+| `validate_skills.py` | `somnio-skill-verifier` | The mechanical checks on skills and agents, plus `--fix` for symlinks |
 
 ## Makefile
 

@@ -1,13 +1,27 @@
 # Importing a skill
 
 Copied a skill from another repository, a plugin or a teammate? Hand it to the
-[`skill-importer`](../.claude/agents/skill-importer.md) agent instead of adapting
+[`skill-importer`](../agents/skill-importer.md) agent instead of adapting
 it by hand.
 
 ```
 Use the skill-importer agent
 https://github.com/somnio-software/somnio-ai-tools/blob/main/skills/<name>/SKILL.md
 ```
+
+## It ships with the plugin
+
+Installing `somnio-ai-solutions` installs the agent too, as
+`somnio-ai-solutions:skill-importer` — see [Installation](installation.md). It
+works in this repository and in every `somnio-*-ai` area repository:
+
+- **Target repository** — the git root of the current directory, as long as it
+  has `skills/` and a `plugins/<plugin>/.claude-plugin/plugin.json`. Otherwise it
+  asks which repository to import into.
+- **Harness** — the `somnio-skill-creator` and `somnio-skill-verifier` skills
+  whose references and scripts it uses. In this repository it uses the working
+  copy under `skills/`; anywhere else it uses the installed plugin, and runs every
+  script with `--repo-root` pointing at the target.
 
 ## It waits for the source
 
@@ -25,8 +39,9 @@ token and an unauthenticated `gh` both fail against Somnio's private repos.
 
 ## What it does
 
-1. Confirms the skill is genuinely cross-area, and redirects it to its area's
-   repository when it is not.
+1. Confirms the skill matches the target repository's scope — cross-area for
+   this repository, one area for an area repository — and redirects it when it
+   does not.
 2. Strips the foreign material — `.git/`, lockfiles, CI config, the origin's own
    README — and asks before deleting anything it cannot classify.
 3. Normalizes the folder name and frontmatter `name` to the spec.
@@ -40,15 +55,16 @@ token and an unauthenticated `gh` both fail against Somnio's private repos.
    forward slashes, no time-sensitive statements.
 7. Audits any bundled script against the [Python rules](../.claude/rules) and
    flags a third-party import as blocking.
-8. Warns that an imported script needs tests, because the
-   [coverage gate](testing.md) is 100% per file for the whole repository.
+8. Warns that an imported script needs tests when the target repository has a
+   suite, because here the [coverage gate](testing.md) is 100% per file for the
+   whole repository.
 9. Wires the plugin symlink, syncs the README, and loops on the validator until
    it is clean.
 
 It reports what it renamed, deleted and rewrote, the trigger test, the real gate
 output, and every decision it refused to take alone.
 
-## It uses this repository's skills
+## It uses the harness skills
 
 The agent drives `somnio-skill-creator` and `somnio-skill-verifier` and runs
 `validate_skills.py` — it does not reimplement the checks. That is what keeps an

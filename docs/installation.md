@@ -1,7 +1,9 @@
 # Installation
 
-All skills in this repository ship as a single plugin,
-[`plugins/somnio-ai-solutions/`](../plugins/somnio-ai-solutions).
+All skills and agents in this repository ship as a single plugin,
+[`plugins/somnio-ai-solutions/`](../plugins/somnio-ai-solutions): the
+`somnio-skill-creator` and `somnio-skill-verifier` skills, and the
+`skill-importer` agent.
 
 ## Claude Code (recommended)
 
@@ -53,5 +55,6 @@ is inside.
 ## Verifying the install
 
 Ask Claude Code for one of the skills by name — `somnio-skill-creator` or
-`somnio-skill-verifier`. If nothing triggers, the plugin is not installed in that
+`somnio-skill-verifier` — and check that `/agents` lists
+`somnio-ai-solutions:skill-importer`. If nothing shows up, the plugin is not installed in that
 session; `/reload-plugins` after a local marketplace change.

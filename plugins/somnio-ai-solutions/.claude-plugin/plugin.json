@@ -1,7 +1,7 @@
 {
   "name": "somnio-ai-solutions",
-  "version": "0.2.0",
-  "description": "Generic, cross-area Claude Code skills for every team at Somnio Software — skill authoring, verification, and shared workflows that are not tied to a single department.",
+  "version": "0.3.0",
+  "description": "Generic, cross-area Claude Code skills and agents for every team at Somnio Software — skill authoring, verification, importing, and shared workflows that are not tied to a single department.",
   "author": {
     "name": "Somnio Software"
   },

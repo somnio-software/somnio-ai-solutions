@@ -27,11 +27,16 @@ installable from any other without rework.
 │       ├── scripts/                      # Executed, never loaded into context
 │       ├── references/                   # Read on demand, one level deep
 │       └── assets/                       # Templates and static files
+├── agents/                               # Optional — one <agent-name>.md per agent
 └── plugins/
     └── <plugin-name>/
         ├── .claude-plugin/plugin.json    # Plugin manifest
-        └── skills/<skill-name>           # Symlink -> ../../../skills/<skill-name>
+        ├── skills/<skill-name>           # Symlink -> ../../../skills/<skill-name>
+        └── agents/<agent-name>.md        # Symlink -> ../../../agents/<agent-name>.md
 ```
+
+Agents follow the same rule as skills: `agents/` is the source of truth, the
+plugin holds symlinks, and `validate_skills.py --fix` creates them.
 
 Repositories with several departments keep one plugin per department
 (`plugins/engineering-management/`, `plugins/qa-management/`); a single-audience

@@ -87,6 +87,24 @@ class FakeRepo:
         link.symlink_to(target or f"../../../skills/{folder}")
         return link
 
+    def add_agent(self, name: str, *, link: bool = True, frontmatter: str | None = None) -> Path:
+        path = self.root / "agents" / f"{name}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        default = f"---\nname: {name}\ndescription: Does it.\n---\n"
+        header = frontmatter if frontmatter is not None else default
+        path.write_text(f"{header}\nYou do the thing.\n", encoding="utf-8")
+        if link and self.plugin_name:
+            self.link_agent(f"{name}.md")
+        return path
+
+    def link_agent(self, filename: str, target: str | None = None) -> Path:
+        link = self.plugin_agents / filename
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(target or f"../../../agents/{filename}")
+        return link
+
     def write(self, relative: str, content: str) -> Path:
         path = self.root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,6 +117,11 @@ class FakeRepo:
     def plugin_skills(self) -> Path:
         assert self.plugin_name
         return self.root / "plugins" / self.plugin_name / "skills"
+
+    @property
+    def plugin_agents(self) -> Path:
+        assert self.plugin_name
+        return self.root / "plugins" / self.plugin_name / "agents"
 
     @property
     def readme(self) -> str:
