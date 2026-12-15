@@ -5,7 +5,7 @@ mechanical.
 
 | Trigger | What runs |
 |:--------|:----------|
-| Pull request touching `skills/`, `plugins/` or `tests/` | Validates every skill, fails if the README table is stale, runs the tests with the coverage gate |
+| Pull request touching `skills/`, `agents/`, `plugins/` or `tests/` | Validates every skill and agent, fails if the README table is stale, runs the tests with the coverage gate |
 | Push to `main` touching the same paths | Repairs symlinks, syncs the README, rebuilds `plugins/somnio-ai-solutions.zip`, verifies it is self-contained, and commits it back |
 
 ## Validation job
@@ -23,7 +23,7 @@ Runs only on `main`, and only after validation passes. It:
    plugin half-wired;
 2. rebuilds the archive with the `zip` command documented in
    [`CLAUDE.md`](../CLAUDE.md);
-3. verifies every skill's `SKILL.md` is actually inside the archive — `zip`
+3. verifies every skill's `SKILL.md` and every agent is actually inside the archive — `zip`
    dereferences symlinks, and this proves it did;
 4. commits the result with `[skip ci]`.
 

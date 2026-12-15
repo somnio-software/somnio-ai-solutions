@@ -65,7 +65,7 @@ Reusable Claude Code skills. Each one is a standalone folder with a `SKILL.md` a
 
 <!-- skills:end -->
 
-**The harness is made of skills.** There is no separate tooling directory: `somnio-skill-creator` scaffolds and wires new skills, `somnio-skill-verifier` validates them, and the [`skill-importer`](./.claude/agents/skill-importer.md) agent drives both to adopt skills copied from elsewhere. All of them work against any Somnio repository via `--repo-root`, which is how the standard stays identical everywhere.
+**The harness is made of skills.** There is no separate tooling directory: `somnio-skill-creator` scaffolds and wires new skills, `somnio-skill-verifier` validates them, and the [`skill-importer`](./agents/skill-importer.md) agent — shipped in the plugin alongside them — drives both to adopt skills copied from elsewhere. All of them work against any Somnio repository via `--repo-root`, which is how the standard stays identical everywhere.
 
 ---
 

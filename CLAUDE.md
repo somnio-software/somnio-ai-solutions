@@ -22,17 +22,26 @@ source of truth for every area repository — update it there, never fork it.
 
 ## Agents
 
-- **`skill-importer`** (`.claude/agents/skill-importer.md`) — adopts a skill
-  copied from another repository, URL or machine: it asks for the source and
-  waits for it, then reviews, corrects and reformats the skill to the standard
-  and leaves the validator clean. Use it instead of adapting an import by hand.
-  It drives the skills above; it never reimplements their checks.
+- **`skill-importer`** (`agents/skill-importer.md`) — adopts a skill copied
+  from another repository, URL or machine: it never starts without a source —
+  as a subagent it returns asking for one — then reviews, corrects and reformats
+  the skill to the standard and leaves the validator clean. Use it instead of adapting an import by hand. It drives
+  the skills above; it never reimplements their checks.
+- Agents ship in the plugin like skills: `agents/<name>.md` is the source of
+  truth and `plugins/somnio-ai-solutions/agents/<name>.md` is a **symlink** to it,
+  created by `make fix`. Installed, the agent is
+  `somnio-ai-solutions:skill-importer`, and it works in any Somnio repository —
+  it resolves the target repo and the installed harness at runtime. Every `.md`
+  directly under `agents/` is loaded as an agent, so keep notes and READMEs out
+  of that folder.
 
 ## Layout
 
 - `skills/<skill-name>/` — the source of truth for every skill.
-- `plugins/somnio-ai-solutions/skills/<skill-name>` — a **symlink** to the skill
-  folder. Never a copy.
+- `agents/<agent-name>.md` — the source of truth for every agent.
+- `plugins/somnio-ai-solutions/skills/<skill-name>` and
+  `plugins/somnio-ai-solutions/agents/<agent-name>.md` — **symlinks** to those.
+  Never copies.
 - `plugins/somnio-ai-solutions/.claude-plugin/plugin.json` — the plugin manifest.
 - `.claude-plugin/marketplace.json` — makes the repo installable as a marketplace.
 - `tests/` — the harness test suite and its coverage gate.
@@ -54,7 +63,7 @@ source of truth for every area repository — update it there, never fork it.
 - Harness scripts run with the system `python3` and `bash` — stdlib only, no
   third-party packages, no build step.
 - Bump `version` in `plugins/somnio-ai-solutions/.claude-plugin/plugin.json` when
-  the set of skills changes.
+  the set of skills or agents changes.
 
 ## Tests
 
@@ -72,7 +81,7 @@ source of truth for every area repository — update it there, never fork it.
 
 **The `.zip` is built by CI, not by hand.** The `skills` workflow rebuilds
 `plugins/somnio-ai-solutions.zip` and commits it whenever anything under
-`skills/` or `plugins/` lands on `main`. Do not commit a locally built archive.
+`skills/`, `agents/` or `plugins/` lands on `main`. Do not commit a locally built archive.
 
 When you do need to build one locally (debugging a Cowork upload), run it from
 the `plugins/` directory so the archive contains the plugin folder at its root:
@@ -90,7 +99,7 @@ zip -r <plugin-name>.zip <plugin-name>/ \
 Save the resulting `.zip` alongside the plugin directory (e.g.
 `plugins/somnio-ai-solutions.zip`). `zip` dereferences the skill symlinks, so the
 archive is self-contained — verify with `unzip -l` that every skill's `SKILL.md`
-is inside. `make zip` runs exactly this command after validating.
+and every agent's `.md` is inside. `make zip` runs exactly this command after validating.
 
 ## Language
 

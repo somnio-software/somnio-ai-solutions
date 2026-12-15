@@ -3,6 +3,11 @@
 What to judge once the validator is clean. Five dimensions, ordered by impact.
 Score each: **blocking**, **should fix**, or **fine**.
 
+Agents under `agents/` are reviewed with the same dimensions where they apply —
+discoverability (the `description` decides when Claude delegates), instruction
+quality, safety and language. An agent runs as a subagent, so it cannot ask the
+user anything mid-run: instructions that rely on that are **should fix**.
+
 ## Contents
 
 - 1. Discoverability

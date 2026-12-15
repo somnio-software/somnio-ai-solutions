@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import unittest
 from pathlib import Path
 
@@ -345,6 +346,26 @@ class PluginWiringTests(unittest.TestCase):
             self.assertEqual(skill.findings, [])
             self.assertEqual(str(Path((repo.plugin_skills / "s").readlink())), "../../../skills/s")
 
+    def test_fix_reports_a_copied_skill_folder_instead_of_deleting_it(self):
+        with FakeRepo() as repo:
+            repo.add_skill("s", link=False)
+            (repo.plugin_skills / "s").mkdir()
+            skill = vs.load_skill(repo.skill_path("s"))
+            vs.check_plugin_wiring(skill, vs.find_plugins(repo.root), fix=True)
+            self.assertTrue((repo.plugin_skills / "s").is_dir())
+            self.assertFalse((repo.plugin_skills / "s").is_symlink())
+        self.assertIn("is a copy, not a symlink to skills/s — delete it", messages(skill))
+
+    def test_symlinked_skills_folder_is_refused(self):
+        with FakeRepo() as repo:
+            repo.add_skill("s", link=False)
+            repo.plugin_skills.rmdir()
+            repo.plugin_skills.symlink_to("../../skills")
+            skill = vs.load_skill(repo.skill_path("s"))
+            vs.check_plugin_wiring(skill, vs.find_plugins(repo.root), fix=True)
+            self.assertTrue(repo.skill_path("s").is_dir())
+        self.assertIn("`plugins/test-plugin/skills` is a symlink", messages(skill))
+
     def test_repo_without_plugins_is_skipped(self):
         with FakeRepo(plugin=None) as repo:
             self.assertEqual(vs.find_plugins(repo.root), [])
@@ -390,6 +411,24 @@ class SeveralPluginsTests(unittest.TestCase):
             self.assertIn("plugins/brand/skills/s` is a copy", messages(skill).replace("\\", "/"))
 
 
+class SeveralPluginsAgentTests(unittest.TestCase):
+    def test_one_of_several_plugins_is_enough_for_an_agent(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer")
+            add_plugin(repo, "brand")
+            self.assertEqual(vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=False), [])
+
+    def test_an_agent_in_none_of_them_is_an_error(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            add_plugin(repo, "brand")
+            problems = vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=True)
+            self.assertFalse((repo.plugin_agents / "importer.md").is_symlink())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("not wired into any plugin: add a symlink to agents/importer.md", problems[0])
+        self.assertIn("`brand`", problems[0])
+
+
 class OrphanTests(unittest.TestCase):
     def test_orphan_symlink_is_reported(self):
         with FakeRepo() as repo:
@@ -413,6 +452,14 @@ class OrphanTests(unittest.TestCase):
             repo.plugin_skills.rmdir()
             problems = vs.check_orphan_symlinks(repo.root, vs.find_plugins(repo.root), fix=False)
         self.assertIn("is missing", problems[0])
+
+    def test_entry_matching_a_file_instead_of_a_skill_folder_is_an_orphan(self):
+        with FakeRepo() as repo:
+            repo.write("skills/loose", "not a skill")
+            repo.link("loose")
+            problems = vs.check_orphan_symlinks(repo.root, vs.find_plugins(repo.root), fix=False)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("loose` has no match in skills/", problems[0])
 
     def test_hidden_entries_are_ignored(self):
         with FakeRepo() as repo:
@@ -508,6 +555,208 @@ class MainTests(unittest.TestCase):
             code, output = run_main(vs, ["--repo-root", str(repo.root), str(repo.skill_path("a"))])
         self.assertEqual(code, 0, output)
         self.assertIn("Validating 1 skill(s)", output)
+
+
+class AgentTests(unittest.TestCase):
+    def test_discovery_lists_markdown_files_only(self):
+        with FakeRepo() as repo:
+            repo.add_agent("importer")
+            repo.write("agents/notes.txt", "x")
+            repo.write("agents/.hidden.md", "x")
+            (repo.root / "agents" / "folder.md").mkdir()
+            found = [p.name for p in vs.discover_agents(repo.root)]
+        self.assertEqual(found, ["importer.md"])
+
+    def test_repo_without_agents_directory_yields_nothing(self):
+        with FakeRepo() as repo:
+            self.assertEqual(vs.discover_agents(repo.root), [])
+
+    def test_valid_agent_passes(self):
+        with FakeRepo() as repo:
+            self.assertEqual(vs.check_agent(repo.add_agent("importer")), [])
+
+    def test_agent_without_frontmatter_is_an_error(self):
+        with FakeRepo() as repo:
+            findings = vs.check_agent(repo.add_agent("importer", frontmatter=""))
+        self.assertEqual(len(findings), 1)
+        self.assertIn("no YAML frontmatter", findings[0].message)
+
+    def test_agent_name_must_match_file(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", frontmatter="---\nname: other\ndescription: Does it.\n---\n")
+            findings = vs.check_agent(agent)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("does not match file `importer.md`", findings[0].message)
+
+    def test_agent_without_name_is_an_error(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", frontmatter="---\ndescription: Does it.\n---\n")
+            findings = vs.check_agent(agent)
+        self.assertEqual([f.message for f in findings], ["frontmatter is missing `name`"])
+
+    def test_agent_name_must_be_kebab_case(self):
+        with FakeRepo() as repo:
+            findings = vs.check_agent(repo.add_agent("Skill_Importer"))
+        self.assertEqual(len(findings), 1)
+        self.assertIn("lowercase letters", findings[0].message)
+
+    def test_agent_without_description_is_an_error(self):
+        with FakeRepo() as repo:
+            findings = vs.check_agent(repo.add_agent("importer", frontmatter="---\nname: importer\n---\n"))
+        self.assertEqual(len(findings), 1)
+        self.assertIn("missing `description`", findings[0].message)
+
+    def test_fields_a_plugin_agent_ignores_warn(self):
+        header = "---\nname: importer\ndescription: Does it.\npermissionMode: plan\nhooks: x\n---\n"
+        with FakeRepo() as repo:
+            findings = vs.check_agent(repo.add_agent("importer", frontmatter=header))
+        self.assertEqual([f.level for f in findings], [vs.WARNING, vs.WARNING])
+        self.assertIn("`hooks` is ignored", findings[0].message)
+
+
+class AgentWiringTests(unittest.TestCase):
+    def test_correct_symlink_passes(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer")
+            self.assertEqual(vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=False), [])
+
+    def test_missing_symlink_is_an_error(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            problems = vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=False)
+        self.assertIn("missing plugin symlink `plugins/test-plugin/agents/importer.md`", problems[0])
+
+    def test_copy_instead_of_symlink_is_an_error(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            repo.write("plugins/test-plugin/agents/importer.md", "copy")
+            problems = vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=False)
+        self.assertIn("is a copy", problems[0])
+
+    def test_symlink_to_the_wrong_target_is_an_error(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            repo.add_agent("other", link=False)
+            repo.link_agent("importer.md", "../../../agents/other.md")
+            problems = vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=False)
+        self.assertIn("points to", problems[0])
+
+    def test_fix_creates_the_symlink_with_the_right_depth(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            self.assertEqual(vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=True), [])
+            link = repo.plugin_agents / "importer.md"
+            self.assertEqual(str(Path(link.readlink())), "../../../agents/importer.md")
+            self.assertIn("You do the thing.", link.read_text(encoding="utf-8"))
+
+    def test_fix_replaces_a_symlink_pointing_at_the_wrong_agent(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            repo.add_agent("other", link=False)
+            repo.link_agent("importer.md", "../../../agents/other.md")
+            self.assertEqual(vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=True), [])
+            self.assertEqual(
+                str(Path((repo.plugin_agents / "importer.md").readlink())), "../../../agents/importer.md"
+            )
+
+    def test_orphan_agent_symlink_is_reported(self):
+        with FakeRepo() as repo:
+            repo.add_agent("importer")
+            repo.link_agent("ghost.md")
+            problems = vs.check_orphan_symlinks(repo.root, vs.find_plugins(repo.root), fix=False)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("agents/ghost.md` has no match in agents/", problems[0])
+
+    def test_fix_removes_the_orphan_agent(self):
+        with FakeRepo() as repo:
+            repo.link_agent("ghost.md")
+            self.assertEqual(vs.check_orphan_symlinks(repo.root, vs.find_plugins(repo.root), fix=True), [])
+            self.assertFalse(os.path.lexists(repo.plugin_agents / "ghost.md"))
+
+    def test_fix_replaces_a_copied_agent_with_a_symlink(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            repo.write("plugins/test-plugin/agents/importer.md", "copy")
+            self.assertEqual(vs.check_agent_wiring(agent, vs.find_plugins(repo.root), fix=True), [])
+            self.assertTrue((repo.plugin_agents / "importer.md").is_symlink())
+            self.assertIn("You do the thing.", agent.read_text(encoding="utf-8"))
+
+    def test_symlinked_agents_folder_is_refused_and_the_source_survives_fix(self):
+        with FakeRepo() as repo:
+            agent = repo.add_agent("importer", link=False)
+            repo.write("agents/notes.txt", "keep me")
+            repo.plugin_agents.symlink_to("../../agents")
+            plugins = vs.find_plugins(repo.root)
+            wiring = vs.check_agent_wiring(agent, plugins, fix=True)
+            orphans = vs.check_orphan_symlinks(repo.root, plugins, fix=True)
+            self.assertIn("You do the thing.", agent.read_text(encoding="utf-8"))
+            self.assertTrue((repo.root / "agents" / "notes.txt").is_file())
+        self.assertEqual(len(wiring), 1)
+        self.assertIn("`plugins/test-plugin/agents` is a symlink", wiring[0])
+        self.assertEqual(len(orphans), 1)
+        self.assertIn("`plugins/test-plugin/agents` is a symlink", orphans[0])
+
+    def test_non_markdown_entry_matching_an_agents_file_is_an_orphan(self):
+        with FakeRepo() as repo:
+            repo.write("agents/notes.txt", "x")
+            repo.link_agent("notes.txt")
+            problems = vs.check_orphan_symlinks(repo.root, vs.find_plugins(repo.root), fix=False)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("agents/notes.txt` has no match in agents/", problems[0])
+
+    def test_orphan_folder_is_reported_and_never_deleted(self):
+        with FakeRepo() as repo:
+            (repo.plugin_agents / "stale").mkdir(parents=True)
+            problems = vs.check_orphan_symlinks(repo.root, vs.find_plugins(repo.root), fix=True)
+            self.assertTrue((repo.plugin_agents / "stale").is_dir())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("orphan folder `plugins/test-plugin/agents/stale`", problems[0])
+
+
+class AgentMainTests(unittest.TestCase):
+    def test_wired_agent_is_listed_and_passes(self):
+        with FakeRepo() as repo:
+            repo.add_skill("billing-report")
+            repo.add_agent("importer")
+            code, output = run_main(vs, ["--repo-root", str(repo.root)])
+        self.assertEqual(code, 0, output)
+        self.assertIn("✓ agents/importer.md", output)
+
+    def test_unwired_agent_fails_the_run(self):
+        with FakeRepo() as repo:
+            repo.add_skill("billing-report")
+            repo.add_agent("importer", link=False)
+            code, output = run_main(vs, ["--repo-root", str(repo.root)])
+        self.assertEqual(code, 1)
+        self.assertIn("✗ agents/importer.md", output)
+        self.assertIn("1 error(s)", output)
+
+    def test_fix_wires_the_agent(self):
+        with FakeRepo() as repo:
+            repo.add_skill("billing-report")
+            repo.add_agent("importer", link=False)
+            code, output = run_main(vs, ["--repo-root", str(repo.root), "--fix"])
+            self.assertTrue((repo.plugin_agents / "importer.md").is_symlink())
+        self.assertEqual(code, 0, output)
+
+    def test_agent_warnings_pass_unless_strict(self):
+        header = "---\nname: importer\ndescription: Does it.\nhooks: x\n---\n"
+        with FakeRepo() as repo:
+            repo.add_skill("billing-report")
+            repo.add_agent("importer", frontmatter=header)
+            self.assertEqual(run_main(vs, ["--repo-root", str(repo.root)])[0], 0)
+            code, output = run_main(vs, ["--repo-root", str(repo.root), "--strict"])
+        self.assertEqual(code, 1)
+        self.assertIn("! agents/importer.md", output)
+        self.assertIn("0 error(s), 1 warning(s)", output)
+
+    def test_single_target_validation_skips_agents(self):
+        with FakeRepo() as repo:
+            repo.add_skill("a")
+            repo.add_agent("importer", link=False)
+            code, output = run_main(vs, ["--repo-root", str(repo.root), str(repo.skill_path("a"))])
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("agents/", output)
 
 
 class Utf8OutputTests(unittest.TestCase):

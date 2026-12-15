@@ -1,7 +1,9 @@
 # Installation
 
-All skills in this repository ship as a single plugin,
-[`plugins/somnio-ai-solutions/`](../plugins/somnio-ai-solutions).
+All skills and agents in this repository ship as a single plugin,
+[`plugins/somnio-ai-solutions/`](../plugins/somnio-ai-solutions): the
+`somnio-skill-creator` and `somnio-skill-verifier` skills, and the
+`skill-importer` agent.
 
 ## Claude Code (recommended)
 
@@ -50,8 +52,23 @@ the plugin folder at its root. `zip` dereferences the skill symlinks, so the
 archive is self-contained; confirm with `unzip -l` that every skill's `SKILL.md`
 is inside.
 
+## Updating
+
+A new version of the plugin is not picked up on its own. Refresh the marketplace,
+then update `somnio-ai-solutions` from the `/plugin` menu and reload:
+
+```bash
+/plugin marketplace update somnio-ai
+/plugin
+/reload-plugins
+```
+
+The `skill-importer` agent ships from `0.3.0` on; an install of `0.2.0` has the
+skills but not the agent. In Cowork, upload the new `.zip` again.
+
 ## Verifying the install
 
 Ask Claude Code for one of the skills by name — `somnio-skill-creator` or
-`somnio-skill-verifier`. If nothing triggers, the plugin is not installed in that
+`somnio-skill-verifier` — and check that `/agents` lists
+`somnio-ai-solutions:skill-importer`. If nothing shows up, the plugin is not installed in that
 session; `/reload-plugins` after a local marketplace change.

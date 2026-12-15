@@ -15,9 +15,15 @@ DOCS_INDEX = DOCS_DIR / "README.md"
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
 # Markdown files whose links must resolve. Skill files are covered by the
-# validator itself, so this is the documentation outside skills/.
+# validator itself, so this is the documentation outside skills/, agents included.
 DOCUMENTATION = sorted(
-    [ROOT_README, REPO_ROOT / "CLAUDE.md", *DOCS_DIR.glob("*.md"), *(REPO_ROOT / ".claude").rglob("*.md")]
+    [
+        ROOT_README,
+        REPO_ROOT / "CLAUDE.md",
+        *DOCS_DIR.glob("*.md"),
+        *(REPO_ROOT / ".claude").rglob("*.md"),
+        *(REPO_ROOT / "agents").glob("*.md"),
+    ]
 )
 
 
