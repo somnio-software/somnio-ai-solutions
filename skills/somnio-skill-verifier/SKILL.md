@@ -49,7 +49,7 @@ It checks the frontmatter limits, kebab-case and reserved words, the description
 heuristics, body length, prose that is not written in English, broken or nested
 references, template leftovers, and the plugin symlinks. When no skill is named,
 it also checks every agent under `agents/`: frontmatter `name` and `description`,
-fields a plugin agent ignores, and its symlink in each plugin.
+fields a plugin agent ignores, and its plugin symlinks, with the same rules as a skill.
 
 ### Step 2 — Fix or explain every error
 

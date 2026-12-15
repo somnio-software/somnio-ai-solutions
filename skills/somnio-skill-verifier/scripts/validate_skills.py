@@ -11,8 +11,8 @@ Usage:
     python3 validate_skills.py --fix               # repair plugin symlinks
 
 Agents under ./agents/*.md are checked too when no skill is named: frontmatter
-`name` and `description`, fields a plugin agent ignores, and one symlink per plugin
-at `plugins/<plugin>/agents/`.
+`name` and `description`, fields a plugin agent ignores, and its symlinks under
+`plugins/<plugin>/agents/`, wired with the same rules as a skill.
 
 Exit codes: 0 = clean, 1 = errors found (or warnings with --strict), 2 = bad usage.
 """
@@ -20,6 +20,7 @@ Exit codes: 0 = clean, 1 = errors found (or warnings with --strict), 2 = bad usa
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -249,7 +250,9 @@ def check_body(skill: Skill) -> None:
         )
     if not any(line.startswith("# ") for line in lines):
         skill.warn("SKILL.md body has no H1 title")
-    if any(token in skill.body for token in PLACEHOLDERS):
+    # A merge field the skill writes on purpose ("Hi {{firstName}}") sits in quotes or in
+    # code; a leftover from the template sits in the prose.
+    if any(token in prose_only(skill.body) for token in PLACEHOLDERS):
         skill.error("SKILL.md still contains template placeholders or authoring notes")
     if "<!--" in skill.body and "delete this comment" in skill.body:
         skill.error("the authoring notes comment was not removed from SKILL.md")
@@ -296,7 +299,13 @@ def check_language(skill: Skill) -> None:
 
 
 def local_links(text: str) -> list[str]:
-    """Extract the relative markdown links, ignoring URLs and anchors."""
+    """Extract the relative markdown links, ignoring URLs, anchors and code.
+
+    A link inside a code block or an inline code span shows the syntax (an output
+    format, a snippet of JavaScript), so it never points at a file.
+    """
+    for pattern in (CODE_BLOCK_RE, INLINE_CODE_RE):
+        text = pattern.sub(" ", text)
     targets = []
     for target in MD_LINK_RE.findall(text):
         target = target.split("#", 1)[0].strip()
@@ -341,15 +350,40 @@ def check_links(skill: Skill) -> None:
 
 
 def check_plugin_wiring(skill: Skill, plugins: list[Path], *, fix: bool) -> None:
-    for plugin in plugins:
+    """Check that the skill ships in a plugin, through a symlink to its folder.
+
+    With one plugin, every skill is wired into it. With several (an area plugin next
+    to a narrower one that ships only a few of the same skills), each skill has to be
+    in at least one of them, and every entry a plugin does have must be a symlink.
+    """
+    targets = wiring_targets(plugins, "skills", skill.folder)
+    for plugin in targets:
         problem = wire_symlink(plugin / "skills" / skill.folder, skill.path, "skills", fix=fix)
         if problem:
             skill.error(problem)
+    if plugins and not targets:
+        skill.error(not_wired(plugins, "skills", skill.folder))
 
 
 def check_agent_wiring(agent: Path, plugins: list[Path], *, fix: bool) -> list[str]:
-    problems = [wire_symlink(plugin / "agents" / agent.name, agent, "agents", fix=fix) for plugin in plugins]
+    """Check that the agent ships in a plugin, with the same rules as a skill."""
+    targets = wiring_targets(plugins, "agents", agent.name)
+    problems = [wire_symlink(plugin / "agents" / agent.name, agent, "agents", fix=fix) for plugin in targets]
+    if plugins and not targets:
+        problems.append(not_wired(plugins, "agents", agent.name))
     return [problem for problem in problems if problem]
+
+
+def wiring_targets(plugins: list[Path], kind: str, entry: str) -> list[Path]:
+    """Pick the plugins that must carry `entry`: the only one, or every one that already has it."""
+    if len(plugins) <= 1:
+        return plugins
+    return [plugin for plugin in plugins if os.path.lexists(plugin / kind / entry)]
+
+
+def not_wired(plugins: list[Path], kind: str, entry: str) -> str:
+    names = ", ".join(f"`{plugin.name}`" for plugin in plugins)
+    return f"not wired into any plugin: add a symlink to {kind}/{entry} in one of {names}"
 
 
 def wire_symlink(link: Path, source: Path, kind: str, *, fix: bool) -> str | None:
