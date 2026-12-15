@@ -20,12 +20,19 @@ works in this repository and in every `somnio-*-ai` area repository:
   asks which repository to import into.
 - **Harness** — the `somnio-skill-creator` and `somnio-skill-verifier` skills
   whose references and scripts it uses. In this repository it uses the working
-  copy under `skills/`; anywhere else it uses the installed plugin, and runs every
-  script with `--repo-root` pointing at the target.
+  copy under `skills/`; anywhere else it uses the plugin it was installed from
+  (`${CLAUDE_PLUGIN_ROOT}`), and runs every script with `--repo-root` pointing at
+  the target.
 
-## It waits for the source
+Upgrading from `0.2.0`? That version had no agents, and this repository no longer
+keeps a project-level copy in `.claude/agents/`, so the agent only appears after
+you update the plugin — see [Installation](installation.md#updating).
 
-The agent asks for the URL or path and **stops until it gets one**. It never
+## It never starts without a source
+
+The agent needs the URL or path before it does anything. It runs as a subagent,
+so it cannot pause to ask: when the request has no source it returns at once
+asking for one, and Claude asks you and resumes it with your answer. It never
 scans `skills/` for untracked folders and never picks the obvious candidate — a
 wrong guess rewrites the wrong skill. It accepts:
 

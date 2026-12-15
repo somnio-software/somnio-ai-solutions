@@ -11,7 +11,8 @@ Usage:
     python3 validate_skills.py --fix               # repair plugin symlinks
 
 Agents under ./agents/*.md are checked too when no skill is named: frontmatter
-`name` and `description`, and one symlink per plugin at `plugins/<plugin>/agents/`.
+`name` and `description`, fields a plugin agent ignores, and one symlink per plugin
+at `plugins/<plugin>/agents/`.
 
 Exit codes: 0 = clean, 1 = errors found (or warnings with --strict), 2 = bad usage.
 """
@@ -56,6 +57,10 @@ LANGUAGE_NAME_RE = re.compile(r"(^|[-_.])[a-z]{2}$")
 XML_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 FIRST_PERSON_RE = re.compile(r"\b(I|I'll|I can|we|we'll|you can|you should)\b", re.IGNORECASE)
+NAME_RULE = "must be lowercase letters, numbers and single hyphens"
+SYMLINKED_FOLDER = "is a symlink — make it a real folder holding one symlink per entry"
+# Claude Code drops these frontmatter fields from agents loaded through a plugin.
+PLUGIN_IGNORED_AGENT_FIELDS = ("hooks", "mcpServers", "permissionMode")
 TRIGGER_HINTS = ("use when", "use this skill when", "use it when", "usar cuando")
 PLACEHOLDERS = ("{{", "<trigger", "<One-line summary", "TODO:", "FIXME")
 
@@ -201,7 +206,7 @@ def check_name(skill: Skill) -> None:
     if name != skill.folder:
         skill.error(f"frontmatter `name: {name}` does not match folder `{skill.folder}`")
     if not NAME_RE.match(name):
-        skill.error(f"`name: {name}` must be lowercase letters, numbers and single hyphens")
+        skill.error(f"`name: {name}` {NAME_RULE}")
     if len(name) > MAX_NAME_LEN:
         skill.error(f"`name` is {len(name)} chars, the spec allows {MAX_NAME_LEN}")
     for word in RESERVED_WORDS:
@@ -337,24 +342,45 @@ def check_links(skill: Skill) -> None:
 
 def check_plugin_wiring(skill: Skill, plugins: list[Path], *, fix: bool) -> None:
     for plugin in plugins:
-        link = plugin / "skills" / skill.folder
-        expected = skill.path.resolve()
-        if link.is_symlink() and link.resolve() == expected:
-            continue
-        if fix:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if link.is_symlink() or link.exists():
-                link.unlink()
-            depth = len(link.parent.relative_to(plugin.parent.parent).parts)
-            link.symlink_to(Path(*[".."] * depth) / "skills" / skill.folder)
-            continue
-        rel = link.relative_to(plugin.parent.parent)
-        if not link.is_symlink() and link.exists():
-            skill.error(f"`{rel}` is a copy, not a symlink to skills/{skill.folder}")
-        elif link.is_symlink():
-            skill.error(f"`{rel}` points to {link.resolve()} instead of skills/{skill.folder}")
-        else:
-            skill.error(f"missing plugin symlink `{rel}` — re-run with --fix")
+        problem = wire_symlink(plugin / "skills" / skill.folder, skill.path, "skills", fix=fix)
+        if problem:
+            skill.error(problem)
+
+
+def check_agent_wiring(agent: Path, plugins: list[Path], *, fix: bool) -> list[str]:
+    problems = [wire_symlink(plugin / "agents" / agent.name, agent, "agents", fix=fix) for plugin in plugins]
+    return [problem for problem in problems if problem]
+
+
+def wire_symlink(link: Path, source: Path, kind: str, *, fix: bool) -> str | None:
+    """Check, or with `fix` repair, that `link` is a symlink to `source`; return the problem left, if any.
+
+    `link` is `plugins/<plugin>/<kind>/<entry>` and `kind` is `skills` or `agents`, which
+    fixes the depth of the relative target. The repair never deletes a folder, and it
+    refuses when `link`'s parent is itself a symlink: every entry then resolves to its own
+    source, so unlinking the entry would delete the source.
+    """
+    repo_root = link.parent.parent.parent.parent
+    rel = link.relative_to(repo_root)
+    expected = f"{kind}/{source.name}"
+    if link.parent.is_symlink():
+        return f"`{rel.parent}` {SYMLINKED_FOLDER}"
+    if link.is_symlink() and link.resolve() == source.resolve():
+        return None
+    copy = link.exists() and not link.is_symlink()
+    if copy and link.is_dir():
+        return f"`{rel}` is a copy, not a symlink to {expected} — delete it, then re-run with --fix"
+    if fix:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink() or copy:
+            link.unlink()
+        link.symlink_to(Path(*[".."] * len(rel.parent.parts)) / expected)
+        return None
+    if copy:
+        return f"`{rel}` is a copy, not a symlink to {expected}"
+    if link.is_symlink():
+        return f"`{rel}` points to {link.resolve()} instead of {expected}"
+    return f"missing plugin symlink `{rel}` — re-run with --fix"
 
 
 def check_orphan_symlinks(repo_root: Path, plugins: list[Path], *, fix: bool) -> list[str]:
@@ -371,56 +397,56 @@ def check_orphan_symlinks(repo_root: Path, plugins: list[Path], *, fix: bool) ->
     return problems
 
 
-def orphan_entries(repo_root: Path, links_dir: Path, source: str, *, fix: bool) -> list[str]:
-    """Report, or with `fix` delete, entries of `links_dir` with no match in `repo_root/source`."""
+def has_source(repo_root: Path, kind: str, name: str) -> bool:
+    """Tell whether plugin entry `name` matches a real skill folder or agent file."""
+    path = repo_root / kind / name
+    if kind == "agents":
+        return path.is_file() and path.suffix == ".md"
+    return path.is_dir()
+
+
+def orphan_entries(repo_root: Path, links_dir: Path, kind: str, *, fix: bool) -> list[str]:
+    """Report, or with `fix` delete, entries of `links_dir` with no match in `repo_root/kind`.
+
+    Folders are only reported, never deleted, and a symlinked `links_dir` is not walked:
+    its entries are the sources themselves.
+    """
+    if links_dir.is_symlink():
+        return [f"`{links_dir.relative_to(repo_root)}` {SYMLINKED_FOLDER}"]
     problems: list[str] = []
     for entry in sorted(links_dir.iterdir()):
-        if entry.name.startswith("."):
+        if entry.name.startswith(".") or has_source(repo_root, kind, entry.name):
             continue
-        if (repo_root / source / entry.name).exists():
+        rel = entry.relative_to(repo_root)
+        if entry.is_dir() and not entry.is_symlink():
+            problems.append(f"orphan folder `{rel}` has no match in {kind}/ — delete it by hand")
             continue
         if fix:
             entry.unlink()
             continue
-        problems.append(
-            f"orphan entry `{entry.relative_to(repo_root)}` has no match in {source}/ — re-run with --fix"
-        )
+        problems.append(f"orphan entry `{rel}` has no match in {kind}/ — re-run with --fix")
     return problems
 
 
-def check_agent(agent: Path) -> list[str]:
+def check_agent(agent: Path) -> list[Finding]:
     frontmatter, _ = parse_frontmatter(agent.read_text(encoding="utf-8"))
     if not frontmatter:
-        return ["has no YAML frontmatter (the file must start with `---`)"]
-    problems: list[str] = []
+        return [Finding(ERROR, "has no YAML frontmatter (the file must start with `---`)")]
+    findings: list[Finding] = []
     name = frontmatter.get("name", "").strip()
-    if name != agent.stem:
-        problems.append(f"frontmatter `name: {name}` does not match file `{agent.name}`")
+    if not name:
+        findings.append(Finding(ERROR, "frontmatter is missing `name`"))
+    elif name != agent.stem:
+        findings.append(Finding(ERROR, f"frontmatter `name: {name}` does not match file `{agent.name}`"))
+    elif not NAME_RE.match(name):
+        findings.append(Finding(ERROR, f"`name: {name}` {NAME_RULE}"))
     if not frontmatter.get("description", "").strip():
-        problems.append("frontmatter is missing `description` — Claude will never delegate to the agent")
-    return problems
-
-
-def check_agent_wiring(agent: Path, plugins: list[Path], *, fix: bool) -> list[str]:
-    problems: list[str] = []
-    for plugin in plugins:
-        link = plugin / "agents" / agent.name
-        if link.is_symlink() and link.resolve() == agent.resolve():
-            continue
-        rel = link.relative_to(plugin.parent.parent)
-        if fix:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if link.is_symlink() or link.exists():
-                link.unlink()
-            link.symlink_to(Path(*[".."] * len(rel.parent.parts)) / "agents" / agent.name)
-            continue
-        if not link.is_symlink() and link.exists():
-            problems.append(f"`{rel}` is a copy, not a symlink to agents/{agent.name}")
-        elif link.is_symlink():
-            problems.append(f"`{rel}` points to {link.resolve()} instead of agents/{agent.name}")
-        else:
-            problems.append(f"missing plugin symlink `{rel}` — re-run with --fix")
-    return problems
+        message = "frontmatter is missing `description` — Claude will never delegate to it"
+        findings.append(Finding(ERROR, message))
+    for key in PLUGIN_IGNORED_AGENT_FIELDS:
+        if key in frontmatter:
+            findings.append(Finding(WARNING, f"`{key}` is ignored when the agent ships in a plugin"))
+    return findings
 
 
 # --------------------------------------------------------------------------- #
@@ -495,11 +521,15 @@ def main() -> int:
     # Agents belong to the whole repository, so a run scoped to named skills skips them.
     agents = [] if args.targets else discover_agents(repo_root)
     for agent in agents:
-        problems = check_agent(agent) + check_agent_wiring(agent, plugins, fix=args.fix)
-        total_errors += len(problems)
-        print(f"  {'✗' if problems else '✓'} agents/{agent.name}")
-        for problem in problems:
-            print(f"      {ERROR}:   {problem}")
+        wiring = check_agent_wiring(agent, plugins, fix=args.fix)
+        findings = check_agent(agent) + [Finding(ERROR, problem) for problem in wiring]
+        errors = sum(1 for finding in findings if finding.level == ERROR)
+        total_errors += errors
+        total_warnings += len(findings) - errors
+        mark = "✗" if errors else ("!" if findings else "✓")
+        print(f"  {mark} agents/{agent.name}")
+        for finding in findings:
+            print(f"      {finding.level}:   {finding.message}")
 
     print(f"\n{total_errors} error(s), {total_warnings} warning(s)")
 

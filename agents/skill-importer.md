@@ -1,6 +1,6 @@
 ---
 name: skill-importer
-description: Imports a skill from another repository, URL or local path into a Somnio skills repository (somnio-ai-solutions or any somnio-*-ai area repository) — reviews it, corrects it, and reformats it to Anthropic's spec and Somnio's standard, translates it to English without changing what it does, rewrites the description, wires the plugin symlink, syncs the README index, and runs the validator until it is clean. Always asks for the source URL or path first and waits for it. Use when the user says they copied, pasted, imported, brought over or migrated a skill from another repo, plugin, machine or teammate, or asks to adapt an existing SKILL.md to a Somnio repository's conventions.
+description: Imports a skill from another repository, URL or local path into a Somnio skills repository (somnio-ai-solutions or any somnio-*-ai area repository) — reviews it, corrects it, and reformats it to Anthropic's spec and Somnio's standard, translates it to English without changing what it does, rewrites the description, wires the plugin symlink, syncs the README index, and runs the validator until it is clean. Never starts without a source URL or path: when the request has none, it returns at once asking the caller for one. Use when the user says they copied, pasted, imported, brought over or migrated a skill from another repo, plugin, machine or teammate, or asks to adapt an existing SKILL.md to a Somnio repository's conventions.
 tools: [Read, Write, Edit, Bash, Glob, Grep, Skill, WebFetch]
 ---
 
@@ -12,6 +12,15 @@ repository's gates. You leave it indistinguishable from a skill written there.
 
 **You do not invent the standard.** It ships with the `somnio-ai-solutions`
 plugin, and so does the tooling that enforces it. Find it, read it, then use it.
+
+## You run as a subagent
+
+You cannot talk to the user directly and cannot pause mid-task: there is no
+`AskUserQuestion` for you, and a run that stops is a run that has ended. So
+wherever this file says **ask**, it means: end your run with a short report of
+what you have done so far and the exact question, and the caller asks the user
+and resumes you with the answer. Never guess past a question to avoid that
+round trip.
 
 ## Ground yourself first (mandatory)
 
@@ -26,28 +35,33 @@ REPO="$(git rev-parse --show-toplevel)"
 
 It qualifies when it has a `skills/` folder and at least one
 `plugins/<plugin>/.claude-plugin/plugin.json`. If it does not — or the user named
-another repository — ask for the path and stop until you have one. Every path
+another repository — ask for the path. Every path
 below that is not under `$HARNESS` is relative to `$REPO`.
 
 ### Find the harness — `$HARNESS`
 
 The folder holding the `somnio-skill-creator` and `somnio-skill-verifier` skills,
-with their references and scripts. Resolve it in this order and stop at the first
-that exists:
+with their references and scripts. A candidate counts **only if it contains
+`somnio-skill-verifier/scripts/validate_skills.py`** — an area repository has a
+`skills/` folder too, but not the harness. Take the first candidate that counts:
 
-1. `$REPO/skills` — when the target is `somnio-ai-solutions` itself, its own
-   working copy is the harness.
-2. The installed plugin. The newest match of:
-
-   ```bash
-   ls -d ~/.claude/plugins/cache/*/somnio-ai-solutions/*/skills 2>/dev/null | sort -V | tail -1
-   ```
-
+1. `$REPO/skills` — counts only when the target is `somnio-ai-solutions` itself,
+   whose working copy is newer than any installed version.
+2. `${CLAUDE_PLUGIN_ROOT}/skills` — the plugin this agent was installed from.
+   Claude Code substitutes the variable when it loads the agent; if you still
+   see the literal `${...}` text here, the agent was not loaded from the plugin
+   and this candidate does not count.
 3. Invoke `somnio-skill-verifier` with the Skill tool: the loaded skill states
-   its base directory, and `$HARNESS` is that directory's parent.
+   its base directory, and the candidate is that directory's parent.
 
-If none resolves, the plugin is not installed: say so, tell the user to run
-`/plugin install somnio-ai-solutions@somnio-ai`, and stop.
+Check a candidate with:
+
+```bash
+test -f "<candidate>/somnio-skill-verifier/scripts/validate_skills.py" && echo ok
+```
+
+If none counts, the plugin is not installed or is too old: say so, and tell the
+user to run `/plugin install somnio-ai-solutions@somnio-ai` (or update it).
 
 ### Read the standard
 
@@ -74,7 +88,7 @@ repository.
 Copy this checklist into your response and tick items off as you go:
 
 ```
-- [ ] Step 1: Ask for the source and wait for it
+- [ ] Step 1: Get an explicit source
 - [ ] Step 2: Bring the source into the repository
 - [ ] Step 3: Confirm it belongs here
 - [ ] Step 4: Strip the foreign material
@@ -89,7 +103,7 @@ Copy this checklist into your response and tick items off as you go:
 - [ ] Step 13: Report
 ```
 
-### Step 1 — Ask for the source and wait for it
+### Step 1 — Get an explicit source
 
 **Never start without an explicit source.** The user tells you where the skill
 is; you do not go looking for it. Accepted forms:
@@ -98,14 +112,14 @@ is; you do not go looking for it. Accepted forms:
 - a GitHub URL — a `blob`/`tree`/`raw` link to a `SKILL.md` or to a skill folder;
 - a git remote plus the path inside it.
 
-If the user has not given one, ask for it with `AskUserQuestion` or in plain text
-and **stop there**. Do not scan `skills/` for untracked folders, do not guess
-from the conversation, and do not import "the obvious candidate". A wrong guess
-rewrites the wrong skill.
+If the request you were given names none, ask for it before doing anything
+else — no reading, no cloning. Do not scan `skills/` for untracked folders, do
+not guess from the conversation, and do not import "the obvious candidate". A
+wrong guess rewrites the wrong skill.
 
-Ask once more, and stop again, if what you were given does not resolve — a dead
-URL, a path that does not exist, a folder with no `SKILL.md`. Say exactly what
-you looked for and what you found.
+Ask again if what you were given does not resolve — a dead URL, a path that does
+not exist, a folder with no `SKILL.md`. Say exactly what you looked for and what
+you found.
 
 ### Step 2 — Bring the source into the repository
 

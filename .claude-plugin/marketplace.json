@@ -12,7 +12,7 @@
     {
       "name": "somnio-ai-solutions",
       "source": "./plugins/somnio-ai-solutions",
-      "description": "Generic, cross-area Claude Code skills for every team at Somnio Software."
+      "description": "Generic, cross-area Claude Code skills and agents for every team at Somnio Software."
     }
   ]
 }

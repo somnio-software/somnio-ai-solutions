@@ -76,7 +76,9 @@ jobs:
         run: |
           # Fixed timestamps keep the archive byte-identical when nothing changed,
           # so the commit step below is a no-op on unrelated pushes.
-          find skills agents plugins -exec touch -t 202001010000 {} +
+          for dir in skills agents plugins; do
+            if [ -d "$dir" ]; then find "$dir" -exec touch -t 202001010000 {} +; fi
+          done
           cd plugins
           rm -f "$PLUGIN_NAME.zip"
           zip -r -X "$PLUGIN_NAME.zip" "$PLUGIN_NAME/" \

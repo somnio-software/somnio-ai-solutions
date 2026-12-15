@@ -23,15 +23,17 @@ source of truth for every area repository — update it there, never fork it.
 ## Agents
 
 - **`skill-importer`** (`agents/skill-importer.md`) — adopts a skill copied
-  from another repository, URL or machine: it asks for the source and waits for
-  it, then reviews, corrects and reformats the skill to the standard and leaves
-  the validator clean. Use it instead of adapting an import by hand. It drives
+  from another repository, URL or machine: it never starts without a source —
+  as a subagent it returns asking for one — then reviews, corrects and reformats
+  the skill to the standard and leaves the validator clean. Use it instead of adapting an import by hand. It drives
   the skills above; it never reimplements their checks.
 - Agents ship in the plugin like skills: `agents/<name>.md` is the source of
   truth and `plugins/somnio-ai-solutions/agents/<name>.md` is a **symlink** to it,
   created by `make fix`. Installed, the agent is
   `somnio-ai-solutions:skill-importer`, and it works in any Somnio repository —
-  it resolves the target repo and the installed harness at runtime.
+  it resolves the target repo and the installed harness at runtime. Every `.md`
+  directly under `agents/` is loaded as an agent, so keep notes and READMEs out
+  of that folder.
 
 ## Layout
 
